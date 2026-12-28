@@ -33,6 +33,10 @@ New to the lab? Start with the [student guide](docs/student-guide.md), then work
 2. [CWE triage tool](exercises/02-triage/README.md): flag risky patterns in decompiled C.
 3. [Capstone](exercises/03-capstone/README.md): chain your tool with Ghidra and measure what it adds.
 
+## Contributors
+
+- [@salderma](https://github.com/salderma): custom Ghidra import options and host access to Ghidra projects
+
 ## Security Note
 
 User code runs in the `tools` container, which has no Docker socket. Only the `panel` container mounts

@@ -228,6 +228,26 @@ The lab includes headless Ghidra through pyghidra-mcp, which you need for Stage 
 
 To add another binary, upload it and press **Start / apply project** again.
 
+### Raw Firmware and Other Unusual Files
+
+Ghidra recognizes normal programs (ELF, PE, Mach-O) on its own. A raw memory dump or firmware image has no header
+to tell it the processor or load address, so Ghidra skips it unless you supply them. Before you press
+**Save binary**, open **Advanced import options**:
+
+| Option | Example | What it is |
+|--------|---------|------------|
+| Loader | `BinaryLoader` | Use this one for raw files |
+| Processor | `ARM:LE:32:v7` | Ghidra language ID: processor, endianness, size, variant |
+| Base address | `0x60000000` | Where the file sits in memory; `BinaryLoader` only |
+
+If the project is running, press **Stop** first. Ghidra cannot import into a project that is open.
+
+### Open a Project in Your Own Ghidra
+
+Projects are saved in `ghidra-projects/` in the repo folder. Press **Stop** on the Ghidra tab, then in Ghidra choose
+**File > Open Project** and pick `ghidra-projects/<project>/ghidra/<project>.gpr`. Use the same Ghidra version as
+the lab or newer. Opening a project in a newer version can upgrade it, so work on a copy.
+
 ## 9. The Exercises
 
 Work through them in order. Stages 1 and 2 have a `starter/` to copy into `workspace/tools/`.
@@ -242,7 +262,7 @@ Work through them in order. Stages 1 and 2 have a `starter/` to copy into `works
 |----|-----|
 | Stop the lab (keeps everything) | `docker compose down` |
 | Start it again | `docker compose up -d` |
-| Reset everything except your tool files | `docker compose down -v` |
+| Reset everything except your tool files and Ghidra projects | `docker compose down -v` |
 
-Your tools live in `workspace/tools/` on your own disk and survive all of these. A reset with `-v` deletes your
-chat account, chat history, Ghidra projects and any downloaded model.
+Your tools (`workspace/tools/`) and Ghidra projects (`ghidra-projects/`) live on your own disk and survive all of
+these. A reset with `-v` deletes your chat account, chat history and any model downloaded in Docker.

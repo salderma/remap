@@ -2,6 +2,8 @@
 .env
 # Each student's own tools, created by setup
 workspace/
+# Uploaded binaries and Ghidra projects
+ghidra-projects/
 # Temp folders from scripts/smoke-test.sh
 .smoke-*/
 .DS_Store

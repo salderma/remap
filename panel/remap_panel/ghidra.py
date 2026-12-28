@@ -7,6 +7,7 @@ Only the panel mounts the Docker socket; student tools run in `tools` without it
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 from . import lib
@@ -28,15 +29,16 @@ def projects_volume() -> str:
     return os.environ.get("REMAP_PROJECTS_VOLUME", "remap_projects")
 
 
+def java_env() -> dict[str, str]:
+    """Ghidra only opens a project for the user who owns it, so create it as the host user."""
+    owner = os.environ.get("GHIDRA_OWNER", "").replace(" ", "") or "root"
+    return {"JAVA_TOOL_OPTIONS": f"-Duser.name={owner}"}
+
+
 def client() -> Any:
     import docker  # noqa: PLC0415
 
-    try:
-        return docker.from_env()
-    except Exception as exc:
-        raise RuntimeError(
-            f"Failed to connect to Docker. Is the socket mounted and accessible? ({exc})"
-        ) from exc
+    return docker.from_env()
 
 
 def _find(cli: Any, name: str) -> Any | None:
@@ -73,43 +75,47 @@ def stop(cli: Any = None) -> None:
     lib.bump_generation()
 
 
-def import_binary_with_analyze_headless(project: str, binary: str, opts: dict[str, str], cli: Any = None) -> None:
-    """Import a single binary using analyzeHeadless with custom loader/processor options.
-
-    This is called at save time when the user provides advanced import options.
-    """
+def import_with_options(project: str, binary: str, flags: list[str], cli: Any = None) -> None:
+    """Import one saved binary with custom loader/processor flags (see lib.import_flags)."""
     cli = cli or client()
+    state = status(cli)
+    if state["running"] and state["project"] == project:
+        raise RuntimeError("Ghidra has this project open. Press Stop, then save the binary again.")
 
-    proj_dir = f"/projects/{project}/ghidra"
-    bin_path = f"/projects/{project}/binaries/{binary}"
-
-    # Map our UI keys to analyzeHeadless flags
-    flags = []
-    for key, value in opts.items():
-        if key == "baseAddress":
-            flags.extend(["-loader-baseAddr", value])
-        else:
-            flags.extend([f"-{key}", value])
-
-    # analyzeHeadless expects the project dir + name as the first two arguments
-    args = [proj_dir, project, "-import", bin_path, *flags]
-
-    cli.containers.run(
+    base = f"/projects/{project}"
+    box = cli.containers.run(
         image(),
-        command=args,
         entrypoint="/ghidra/support/analyzeHeadless",
+        # Analyzes here because pyghidra-mcp only analyzes files it imports itself.
+        command=[f"{base}/ghidra", project, "-import", f"{base}/binaries/{binary}", "-overwrite", *flags],
+        detach=True,
         user="0:0",
+        environment=java_env(),
         volumes={projects_volume(): {"bind": "/projects", "mode": "rw"}},
-        remove=True,
     )
+    try:
+        box.wait()
+        output = box.logs().decode("utf-8", "replace")
+    finally:
+        box.remove(force=True)
+    # analyzeHeadless can exit 0 without importing anything, so check its report.
+    if "REPORT: Import succeeded" not in output:
+        reason = re.search(r"^Exception in thread .*?Exception: (.+)$", output, re.M)
+        raise RuntimeError(
+            f"Ghidra could not import {binary}: "
+            + (reason.group(1) if reason else "check that the loader and processor match the file")
+        )
+    lib.import_marker(project, binary).touch()
 
 
 def start(project: str, cli: Any = None) -> str:
-    """Replace the pyghidra-mcp container with one serving `project`. Returns its short id."""
-    binaries = lib.list_binaries(project)
+    """Replace the pyghidra-mcp container with one serving `project`. Returns its short id.
+
+    The first call pulls the image. Binaries are analyzed on startup, so big ones are slow.
+    """
+    binaries = lib.list_binaries(project)  # also validates the project name
     if not binaries:
         raise ValueError(f"project '{project}' has no binaries yet; upload one first")
-
     cmd = lib.pyghidra_command(project, binaries)
 
     cli = cli or client()
@@ -123,6 +129,7 @@ def start(project: str, cli: Any = None) -> str:
         name=CONTAINER_NAME,
         detach=True,
         network=network(),
+        environment=java_env(),
         volumes={projects_volume(): {"bind": "/projects", "mode": "rw"}},
         labels={LABEL: project, "remap.managed": "true"},
         restart_policy={"Name": "unless-stopped"},

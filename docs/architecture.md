@@ -173,7 +173,7 @@ When you press **Start / apply project**, `ghidra.start()`:
 2. Removes any existing `remap-pyghidra` container.
 3. Runs a new one from `ghcr.io/clearbluejar/pyghidra-mcp` (set `PYGHIDRA_IMAGE` in `.env` to change it;
    compose passes the same value to the panel and the pull service) on
-   `remap_net`, with the `remap_projects` volume at `/projects`, the label `remap.project=<project>`, and
+   `remap_net`, with the `ghidra-projects` folder at `/projects`, the label `remap.project=<project>`, and
    restart policy `unless-stopped`. The arguments are:
    ```
    -t streamable-http --host 0.0.0.0 --port 8000
@@ -185,7 +185,14 @@ When you press **Start / apply project**, `ghidra.start()`:
 pyghidra-mcp imports and analyzes each binary at startup, then builds a search index (the first start also
 downloads a small embedding model). Once port 8000 answers, the supervisor adds the `/pyghidra` route.
 
-Project layout on the `remap_projects` volume:
+Binaries saved with **Advanced import options** take a different path. `ghidra.import_with_options()` runs Ghidra's
+`analyzeHeadless` once in a temporary container with the chosen loader, processor and base address, then leaves a
+`.imported-<name>` marker so step 3 does not import the file a second time.
+
+Ghidra only opens a project for the user who created it. Both containers therefore set Ghidra's user name to
+`LAB_USER`, so you can open the project outside the lab.
+
+Project layout in `ghidra-projects/`:
 
 ```
 /projects/
@@ -217,11 +224,12 @@ The upstream image is multi-arch (amd64 and arm64), so it runs natively on Apple
 |------|------|-----------|-------|
 | `./workspace` | bind mount | tools (rw), panel (ro) | Student tool files |
 | `remap_state` | volume | tools, panel | Coordination files above |
-| `remap_projects` | volume | panel, remap-pyghidra | Ghidra projects and binaries |
+| `./ghidra-projects` | bind mount | panel, remap-pyghidra | Ghidra projects and binaries |
 | `openwebui` | volume | open-webui | Accounts, chats, tool server settings |
 | `ollama` | volume | ollama | Downloaded models |
 
-`docker compose down -v` deletes every volume. `./workspace` is a normal folder and is never deleted.
+`docker compose down -v` deletes every volume. `./workspace` and `./ghidra-projects` are normal
+folders and are never deleted.
 
 ## Security Boundaries
 
@@ -239,6 +247,8 @@ Set in `.env` by `setup.sh` / `setup.ps1`:
 |----------|---------|---------|
 | `LAB_IMAGE` | compose | Lab image for tools and panel |
 | `LAB_UID`, `LAB_GID` | compose | User for the tools container, so files in `workspace/` stay yours |
+| `LAB_USER` | panel | Owner name for Ghidra projects, so your own Ghidra can open them |
+| `REMAP_PROJECTS_DIR` | compose | Optional. Another folder for Ghidra projects; must be an absolute path |
 | `WEBUI_SECRET_KEY` | open-webui | Session signing key (random) |
 | `OLLAMA_BASE_URL` | open-webui, panel | Model server |
 | `COMPOSE_PROFILES` | compose | `local-model` to start Ollama |

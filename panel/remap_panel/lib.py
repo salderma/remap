@@ -18,6 +18,9 @@ from pathlib import Path
 from typing import Any
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+LOADER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+BASE_ADDR_RE = re.compile(r"^(0[xX])?[0-9A-Fa-f]+$")
+PROCESSOR_RE = re.compile(r"^[A-Za-z0-9][\w .+-]*(:[\w .+-]+){3}$")  # e.g. ARM:LE:32:v7
 MAX_BINARY_BYTES = 100 * 1024 * 1024
 DEMO_PROJECT = "demo"
 
@@ -223,11 +226,8 @@ def list_binaries(project: str) -> list[str]:
     folder = project_path(project) / "binaries"
     if not folder.is_dir():
         return []
-    return sorted(
-        p.name
-        for p in folder.iterdir()
-        if p.is_file() and not p.name.endswith(".program-options.json")
-    )
+    # Dotfiles are import markers or .DS_Store; safe_filename never produces one.
+    return sorted(p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith("."))
 
 
 def safe_filename(name: str) -> str:
@@ -247,32 +247,36 @@ def save_binary(project: str, filename: str, data: bytes) -> str:
     dest = project_path(project) / "binaries" / name
     dest.write_bytes(data)
     os.chmod(dest, 0o644)
+    import_marker(project, name).unlink(missing_ok=True)
     return name
 
 
-def program_options_path(project: str, filename: str) -> Path:
-    """Path to the JSON file expected by pyghidra-mcp --program-options."""
-    return project_path(project) / "binaries" / f"{safe_filename(filename)}.program-options.json"
+def import_marker(project: str, binary: str) -> Path:
+    """Exists when `binary` was already imported with custom options."""
+    return project_path(project) / "binaries" / f".imported-{binary}"
 
 
-def save_program_options(project: str, filename: str, opts: dict[str, str]) -> None:
-    """Write a program-options.json file that pyghidra-mcp will pass to Ghidra on import."""
-    if not opts:
-        return
-    path = program_options_path(project, filename)
-    path.write_text(json.dumps(opts, indent=2))
-    os.chmod(path, 0o644)
-
-
-def load_program_options(project: str, filename: str) -> dict[str, str]:
-    path = program_options_path(project, filename)
-    if path.exists():
-        try:
-            data = json.loads(path.read_text())
-            return {k: str(v) for k, v in data.items() if v}
-        except Exception:
-            return {}
-    return {}
+def import_flags(loader: str = "", base_addr: str = "", processor: str = "") -> list[str]:
+    """analyzeHeadless flags for the custom import options. Empty if none are set."""
+    loader, base_addr, processor = loader.strip(), base_addr.strip(), processor.strip()
+    if loader and not LOADER_RE.match(loader):
+        raise ValueError("loader must be a Ghidra loader name such as BinaryLoader")
+    if base_addr and not BASE_ADDR_RE.match(base_addr):
+        raise ValueError("base address must be hexadecimal, such as 0x60000000")
+    if processor and not PROCESSOR_RE.match(processor):
+        raise ValueError("processor must be a Ghidra language ID such as ARM:LE:32:v7")
+    if base_addr and loader != "BinaryLoader":
+        raise ValueError("base address only works with the BinaryLoader loader")
+    if loader == "BinaryLoader" and not processor:
+        raise ValueError("BinaryLoader needs a processor such as ARM:LE:32:v7")
+    flags = []
+    if loader:
+        flags += ["-loader", loader]
+    if base_addr:
+        flags += ["-loader-baseAddr", base_addr]
+    if processor:
+        flags += ["-processor", processor]
+    return flags
 
 
 def seed_demo_project() -> bool:
@@ -292,36 +296,19 @@ def seed_demo_project() -> bool:
 
 
 def pyghidra_command(project: str, binaries: list[str]) -> list[str]:
-    """pyghidra-mcp args for one project. Paths are inside the container (/projects).
-
-    Uses --program-options (global) when any binary has a .program-options.json file.
-    The options file itself must never be passed as an input path.
-    """
+    """pyghidra-mcp args for one project. Paths are inside the container (/projects)."""
     if not valid_name(project):
         raise ValueError("invalid project name")
     base = f"/projects/{project}"
-    cmd = [
+    return [
         "-t", "streamable-http",
         "--host", "0.0.0.0",
         "--port", "8000",
         "--project-path", f"{base}/ghidra",
         "--project-name", project,
+        # Already in the project if imported with custom options; passing it again adds a duplicate.
+        *[f"{base}/binaries/{name}" for name in sorted(binaries) if not import_marker(project, name).exists()],
     ]
-
-    # Collect any program-options files (use the first one found for now)
-    program_opts_file = None
-    for name in sorted(binaries):
-        opts_file = program_options_path(project, name)
-        if opts_file.exists() and program_opts_file is None:
-            program_opts_file = opts_file
-
-    if program_opts_file:
-        cmd.extend(["--program-options", str(program_opts_file)])
-
-    for name in sorted(binaries):
-        cmd.append(f"{base}/binaries/{name}")
-
-    return cmd
 
 
 def active_project() -> str | None:

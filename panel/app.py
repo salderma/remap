@@ -98,35 +98,25 @@ with tab_ghidra:
         st.write("Binaries:", ", ".join(lib.list_binaries(project)) or "none yet")
 
         upload = st.file_uploader("Add a binary", key=f"up-{project}")
-        with st.expander("Advanced import options (for binaries needing custom Ghidra loader/processor/baseAddr)"):
-            loader = st.text_input("-loader", placeholder="BinaryLoader, ElfLoader, PeLoader, MachoLoader...")
-            base_addr = st.text_input("-loader-baseAddr", placeholder="0x60000000")
-            processor = st.text_input("-processor", placeholder='ARM:LE:32:v7 or x86:LE:64:default or AARCH64:LE:64:v8A')
+        with st.expander("Advanced import options"):
+            st.caption("For raw firmware and other files Ghidra cannot identify. Leave blank for normal programs.")
+            loader = st.text_input("Loader", placeholder="BinaryLoader")
+            processor = st.text_input("Processor", placeholder="ARM:LE:32:v7")
+            base_addr = st.text_input("Base address", placeholder="0x60000000")
         if upload is not None and st.button("Save binary"):
             try:
+                flags = lib.import_flags(loader, base_addr, processor)
                 saved = lib.save_binary(project, upload.name, upload.getvalue())
-                opts = {}
-                if loader:
-                    opts["loader"] = loader
-                if base_addr:
-                    opts["baseAddress"] = base_addr
-                if processor:
-                    opts["processor"] = processor
-
-                if opts:
-                    with st.spinner("Importing binary with custom Ghidra loader settings..."):
-                        try:
-                            ghidra.import_binary_with_analyze_headless(project, saved, opts)
-                            lib.save_program_options(project, upload.name, opts)
-                            st.success(f"Saved {saved} and imported with custom options")
-                        except Exception as exc:
-                            st.error(f"analyzeHeadless import failed: {exc}")
-                            st.warning("Binary was saved but could not be imported with the provided options.")
-                else:
-                    st.success(f"Saved {saved}")
+                if flags:
+                    with st.spinner("Importing and analyzing with custom options. Large files take a while."):
+                        ghidra.import_with_options(project, saved, flags)
+                # Shown after the rerun, which would otherwise wipe it.
+                st.session_state["saved"] = f"Saved {saved}" + (" with custom options" if flags else "")
                 st.rerun()
-            except ValueError as exc:
+            except Exception as exc:
                 st.error(str(exc))
+        if "saved" in st.session_state:
+            st.success(st.session_state.pop("saved"))
 
         a, b = st.columns(2)
         if a.button("Start / apply project"):

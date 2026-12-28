@@ -15,7 +15,7 @@ if (Test-Path .env) {
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $secret = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
     $image = if ($env:LAB_IMAGE) { $env:LAB_IMAGE } else { "ghcr.io/dsumjham/remap:latest" }
-    $lines = @("LAB_IMAGE=$image", "LAB_UID=1000", "LAB_GID=1000", "WEBUI_SECRET_KEY=$secret")
+    $lines = @("LAB_IMAGE=$image", "LAB_UID=1000", "LAB_GID=1000", "LAB_USER=$env:USERNAME", "WEBUI_SECRET_KEY=$secret")
     if ([string]::IsNullOrWhiteSpace($ollama)) {
         $lines += "OLLAMA_BASE_URL=http://ollama:11434"
         $lines += "COMPOSE_PROFILES=local-model"

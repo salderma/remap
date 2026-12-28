@@ -42,6 +42,7 @@ services:
       REMAP_NETWORK: remap_net
       REMAP_PROJECTS_VOLUME: ${REMAP_PROJECTS_DIR:-${PWD}/ghidra-projects}
       PYGHIDRA_IMAGE: *pyghidra-image
+      GHIDRA_OWNER: ${LAB_USER:-root}   # lets you open the projects in your own Ghidra
     volumes:
       - ./workspace:/workspace:ro
       - remap_state:/state

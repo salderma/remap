@@ -17,6 +17,7 @@ else
     echo "LAB_IMAGE=${LAB_IMAGE:-ghcr.io/dsumjham/remap:latest}"
     echo "LAB_UID=$(id -u)"
     echo "LAB_GID=$(id -g)"
+    echo "LAB_USER=$(id -un)"
     echo "WEBUI_SECRET_KEY=$secret"
     if [ -z "$ollama_url" ]; then
       echo "OLLAMA_BASE_URL=http://ollama:11434"
